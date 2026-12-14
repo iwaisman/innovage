@@ -198,6 +198,15 @@ public inherited sharing class ProviderCsvMapping {
     };
 
     /**
+     * Fixed values every Provider created by intake gets; no file column sets them,
+     * and existing Providers are never changed. All rostered Providers are
+     * credentialed by delegation (decided 2026-12-14).
+     */
+    public static final Map<Schema.SObjectField, Object> NEW_PROVIDER_VALUES = new Map<Schema.SObjectField, Object>{
+        Account.Credentialing_Method__c => 'Delegated'
+    };
+
+    /**
      * Fields of the Provider's HealthcareProvider (found through Account.Healthcare_Provider__c).
      * Each mapping's UpdatePolicy applies as it does for Account fields.
      */

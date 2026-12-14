@@ -16,7 +16,8 @@ private class ProviderIntakeServiceTest {
     private static Account reload(Id accountId) {
         return [
             SELECT Id, RecordTypeId, IsPersonAccount, FirstName, LastName, NPI__c, Phone, PersonEmail,
-                PersonBirthdate, PersonMailingStreet, PersonMailingState, InnovAge_Unique_ID__c, CAQH_ID__pc
+                PersonBirthdate, PersonMailingStreet, PersonMailingState, InnovAge_Unique_ID__c, CAQH_ID__pc,
+                Credentialing_Method__c
             FROM Account
             WHERE Id = :accountId
         ];
@@ -53,6 +54,7 @@ private class ProviderIntakeServiceTest {
         Assert.areEqual(Date.newInstance(1980, 4, 17), inserted.PersonBirthdate, 'DOB from the row');
         Assert.areEqual('100 Main St\nSuite 200', inserted.PersonMailingStreet, 'Joined mailing street');
         Assert.areEqual('12345678', inserted.CAQH_ID__pc, 'CAQH ID from the row');
+        Assert.areEqual('Delegated', inserted.Credentialing_Method__c, 'Every intake Provider is delegated');
     }
 
     @IsTest
@@ -89,6 +91,22 @@ private class ProviderIntakeServiceTest {
         Account after = reload(before.Id);
         Assert.areEqual('(720) 555-0199', after.Phone, 'Phone updated');
         Assert.areEqual('new.address@example.com', after.PersonEmail, 'Email updated');
+    }
+
+    @IsTest
+    static void shouldKeepCredentialingMethod_WhenMatchedByNpi() {
+        Account before = existing(EXISTING);
+        update new Account(Id = before.Id, Credentialing_Method__c = 'Direct');
+        Map<String, String> row = rowWithNpi(ProviderTestDataFactory.NPI_1);
+        row.put('Provider Phone', '720-555-0199');
+
+        Test.startTest();
+        ProviderIntakeService.IngestResult result = ProviderIntakeService.ingest(row);
+        Test.stopTest();
+
+        Assert.areEqual(ProviderIntakeService.Outcome.UPDATED, result.outcome, 'Errors: ' + result.errors);
+        Assert.isFalse(result.changesByField.containsKey('Credentialing_Method__c'), 'Not reported as changed');
+        Assert.areEqual('Direct', reload(before.Id).Credentialing_Method__c, 'Only set when intake creates the Provider');
     }
 
     @IsTest

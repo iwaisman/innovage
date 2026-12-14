@@ -350,6 +350,9 @@ public with sharing class ProviderIntakeService {
         }
 
         Account provider = new Account(RecordTypeId = ProviderMatcher.getProviderRecordTypeId());
+        for (Schema.SObjectField field : ProviderCsvMapping.NEW_PROVIDER_VALUES.keySet()) {
+            provider.put(field, ProviderCsvMapping.NEW_PROVIDER_VALUES.get(field));
+        }
         for (Schema.SObjectField field : mapped.valuesByField.keySet()) {
             provider.put(field, mapped.valuesByField.get(field));
         }
