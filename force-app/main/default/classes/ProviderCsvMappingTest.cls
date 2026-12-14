@@ -131,6 +131,26 @@ private class ProviderCsvMappingTest {
     }
 
     @IsTest
+    static void shouldAcceptAnyRealDate_ForDateType() {
+        ProviderCsvMapping.FieldMapping mapping = new ProviderCsvMapping.FieldMapping(
+            'Some Date', HealthcarePractitionerFacility.TerminationDate,
+            ProviderCsvMapping.ValueType.ANY_DATE, ProviderCsvMapping.UpdatePolicy.OVERWRITE
+        );
+        Integer nextYear = Date.today().year() + 1;
+
+        Test.startTest();
+        ProviderCsvMapping.CheckedValue future = ProviderCsvMapping.check(mapping, '1/15/' + nextYear);
+        ProviderCsvMapping.CheckedValue past = ProviderCsvMapping.check(mapping, '01/15/2020');
+        ProviderCsvMapping.CheckedValue invalid = ProviderCsvMapping.check(mapping, '02/30/2020');
+        Test.stopTest();
+
+        Assert.areEqual(Date.newInstance(nextYear, 1, 15), future.value, 'A future date is accepted');
+        Assert.areEqual(Date.newInstance(2020, 1, 15), past.value, 'A past date is accepted');
+        Assert.isNull(invalid.value, 'An impossible date is rejected');
+        Assert.areEqual('not a valid MM/DD/YYYY date', invalid.invalidReason, 'Reason');
+    }
+
+    @IsTest
     static void shouldApplyUpdatePolicies_InMayWrite() {
         ProviderCsvMapping.FieldMapping overwrite = new ProviderCsvMapping.FieldMapping(
             'A', Account.Phone, ProviderCsvMapping.ValueType.PHONE, ProviderCsvMapping.UpdatePolicy.OVERWRITE

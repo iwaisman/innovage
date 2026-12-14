@@ -450,7 +450,7 @@ public with sharing class RelationshipIntakeService {
                     'The relationship ends on ' + endDate.format() + ', so it cannot start on ' + incoming.format() +
                     '; its start date ' + stored.format() + ' was kept.');
             } else {
-                entry.set(HealthcarePractitionerFacility.InitialStartDate, incoming, result);
+                entry.set(RelationshipCsvMapping.START_DATE_MAPPING.field, incoming, result);
                 changed = true;
             }
         }
@@ -492,10 +492,10 @@ public with sharing class RelationshipIntakeService {
         HealthcarePractitionerFacility relationship = new HealthcarePractitionerFacility(
             Name = (state.provider.Name + ' @ ' + state.facility.Name).left(255),
             HealthcareProviderId = state.healthcareProviderId(),
-            HealthcareFacilityId = state.healthcareFacilityId(),
-            // Active__c needs a start date; a blank one becomes the run date.
-            InitialStartDate = state.mapped.startDate ?? runDate
+            HealthcareFacilityId = state.healthcareFacilityId()
         );
+        // Active__c needs a start date; a blank one becomes the run date.
+        relationship.put(RelationshipCsvMapping.START_DATE_MAPPING.field, state.mapped.startDate ?? runDate);
         for (Schema.SObjectField field : state.mapped.valuesByField.keySet()) {
             relationship.put(field, state.mapped.valuesByField.get(field));
         }
@@ -614,11 +614,11 @@ public with sharing class RelationshipIntakeService {
             Boolean changed = false;
             for (Entry entry : active) {
                 if (entry.record.TerminationDate != termination.endDate) {
-                    entry.set(HealthcarePractitionerFacility.TerminationDate, termination.endDate, result);
+                    entry.set(RelationshipCsvMapping.TERMINATION_DATE_MAPPING.field, termination.endDate, result);
                     changed = true;
                 }
                 if (termination.notes != null && !termination.notes.equals(entry.record.Termination_Notes__c)) {
-                    entry.set(HealthcarePractitionerFacility.Termination_Notes__c, termination.notes, result);
+                    entry.set(RelationshipCsvMapping.TERMINATION_NOTES_MAPPING.field, termination.notes, result);
                     changed = true;
                 }
             }

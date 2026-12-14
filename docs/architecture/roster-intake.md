@@ -83,7 +83,7 @@ row processor and the Run's context.
 | Class | Responsibility |
 |---|---|
 | `RelationshipIntakeService` | Row logic (section 7). `ingestAll(rows, context)`: reads the rows, matches Providers and facilities, plans each row against a ledger of the slice's relationships, then saves with at most one update and one insert. `ingest(row, organizationId)` is the single-row form. Its `Processor` computes the Organization scope in `prepare`. |
-| `RelationshipCsvMapping` | The column names, the Terminate value (blank / Single / All) and the start date. |
+| `RelationshipCsvMapping` | The column names, the Terminate value (blank / Single / All), and every column-to-field mapping: `RELATIONSHIP_MAPPINGS` (Limitations, Scheduling URL, Telemedicine) and the explicit `START_DATE_MAPPING` (`InitialStartDate`), `TERMINATION_DATE_MAPPING` (`TerminationDate`) and `TERMINATION_NOTES_MAPPING` (`Termination_Notes__c`), whose write rules `RelationshipIntakeService` applies itself. |
 | `OrganizationScope` | `forOrganization(id)`: the Organization and every Organization below it (`Account.ParentId`), one query per level. |
 | `FacilityMatcher` | `matchAll(requests, organizationId, scope)`: finds the facility for each row by Unique ID, NPI or address, and checks that it is in scope. At most two queries for all rows. |
 

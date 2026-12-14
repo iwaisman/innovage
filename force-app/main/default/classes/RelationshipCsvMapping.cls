@@ -28,6 +28,24 @@ public inherited sharing class RelationshipCsvMapping {
     public static final String TERMINATION_NOTES_HEADER = 'Termination Notes';
 
     /*
+     * The relationship's dates. A malformed value rejects the row (unlike
+     * RELATIONSHIP_MAPPINGS, where it is ignored with a warning), and the
+     * UpdatePolicy is not consulted: RelationshipIntakeService applies its own
+     * rules. The start date is written to a new relationship (the run date when
+     * blank) and changed on an existing one only before it starts
+     * (updateStartDate). The termination date is written by terminate rows only
+     * (the run date when blank).
+     */
+    public static final ProviderCsvMapping.FieldMapping START_DATE_MAPPING = new ProviderCsvMapping.FieldMapping(
+        START_DATE_HEADER, HealthcarePractitionerFacility.InitialStartDate,
+        ProviderCsvMapping.ValueType.ANY_DATE, ProviderCsvMapping.UpdatePolicy.OVERWRITE
+    );
+    public static final ProviderCsvMapping.FieldMapping TERMINATION_DATE_MAPPING = new ProviderCsvMapping.FieldMapping(
+        TERMINATION_DATE_HEADER, HealthcarePractitionerFacility.TerminationDate,
+        ProviderCsvMapping.ValueType.ANY_DATE, ProviderCsvMapping.UpdatePolicy.OVERWRITE
+    );
+
+    /*
      * Termination Notes is checked like a relationship field (only its length can
      * fail), but written by terminations only, overwriting any stored notes.
      */
@@ -152,8 +170,11 @@ public inherited sharing class RelationshipCsvMapping {
         for (ProviderCsvMapping.FieldMapping mapping : RELATIONSHIP_MAPPINGS) {
             known.addAll(mapping.headers);
         }
-        known.add(TERMINATION_DATE_HEADER);
-        known.add(TERMINATION_NOTES_HEADER);
+        for (ProviderCsvMapping.FieldMapping mapping : new List<ProviderCsvMapping.FieldMapping>{
+            START_DATE_MAPPING, TERMINATION_DATE_MAPPING, TERMINATION_NOTES_MAPPING
+        }) {
+            known.addAll(mapping.headers);
+        }
         return known;
     }
 
@@ -175,7 +196,7 @@ public inherited sharing class RelationshipCsvMapping {
         mapped.facilityAddress = row.get(FACILITY_ADDRESS_HEADER)?.trim();
 
         mapped.rawStartDate = row.get(START_DATE_HEADER)?.trim();
-        mapped.startDate = ProviderCsvMapping.parseDate(mapped.rawStartDate);
+        mapped.startDate = dateValue(START_DATE_MAPPING, mapped.rawStartDate);
 
         mapped.terminateValue = row.get(TERMINATE_HEADER)?.trim();
         mapped.action = String.isBlank(mapped.terminateValue)
@@ -183,7 +204,7 @@ public inherited sharing class RelationshipCsvMapping {
             : ACTIONS_BY_TERMINATE_VALUE.get(mapped.terminateValue.toLowerCase());
 
         mapped.rawTerminationDate = row.get(TERMINATION_DATE_HEADER)?.trim();
-        mapped.terminationDate = ProviderCsvMapping.parseDate(mapped.rawTerminationDate);
+        mapped.terminationDate = dateValue(TERMINATION_DATE_MAPPING, mapped.rawTerminationDate);
         String rawNotes = row.get(TERMINATION_NOTES_HEADER)?.trim();
         if (String.isNotBlank(rawNotes)) {
             mapped.hasTerminationNotes = true;
@@ -214,5 +235,10 @@ public inherited sharing class RelationshipCsvMapping {
             }
         }
         return mapped;
+    }
+
+    /* The date in rawValue, or null when it is blank or invalid. */
+    private static Date dateValue(ProviderCsvMapping.FieldMapping mapping, String rawValue) {
+        return String.isBlank(rawValue) ? null : (Date) ProviderCsvMapping.check(mapping, rawValue).value;
     }
 }

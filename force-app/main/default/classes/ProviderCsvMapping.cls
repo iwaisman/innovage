@@ -40,8 +40,11 @@ public inherited sharing class ProviderCsvMapping {
      */
     public static final String MULTI_PICKLIST_SEPARATOR = ';';
 
-    /* YES_NO is for checkbox fields: "Yes" or "No" in any case, stored as true or false. */
-    public enum ValueType { TEXT, PICKLIST, MULTI_PICKLIST, PHONE, EMAIL, PAST_DATE, SSN, NPI, STATE, ZIP, YES_NO }
+    /*
+     * YES_NO is for checkbox fields: "Yes" or "No" in any case, stored as true or false.
+     * ANY_DATE is any real MM/DD/YYYY date; PAST_DATE must also be before today.
+     */
+    public enum ValueType { TEXT, PICKLIST, MULTI_PICKLIST, PHONE, EMAIL, ANY_DATE, PAST_DATE, SSN, NPI, STATE, ZIP, YES_NO }
 
     public enum UpdatePolicy { OVERWRITE, FILL_IF_BLANK, INSERT_ONLY }
 
@@ -287,6 +290,7 @@ public inherited sharing class ProviderCsvMapping {
         ValueType.MULTI_PICKLIST => 'not a list of allowed values separated by "' + MULTI_PICKLIST_SEPARATOR + '"',
         ValueType.PHONE => 'not a 10-digit US phone number',
         ValueType.EMAIL => 'not a valid email address',
+        ValueType.ANY_DATE => 'not a valid MM/DD/YYYY date',
         ValueType.PAST_DATE => 'not a valid MM/DD/YYYY date in the past',
         ValueType.SSN => 'not a valid Social Security Number',
         ValueType.NPI => 'not a 10-digit NPI with a valid check digit',
@@ -544,6 +548,9 @@ public inherited sharing class ProviderCsvMapping {
             }
             when EMAIL {
                 return EMAIL_FORMAT.matcher(value).matches() ? value : null;
+            }
+            when ANY_DATE {
+                return parseDate(value);
             }
             when PAST_DATE {
                 return parsePastDate(value);
