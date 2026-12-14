@@ -116,7 +116,7 @@ public class RelationshipTestDataFactory {
             HealthcareFacilityId = facility.Healthcare_Facility__c,
             // As the org's data may have it; intake neither reads nor writes IsActive.
             IsActive = terminationDate == null,
-            TerminationDate = terminationDate
+            EffectiveTo = terminationDate
         );
         insert relationship;
         return relationship;
@@ -153,7 +153,7 @@ public class RelationshipTestDataFactory {
      */
     public static List<HealthcarePractitionerFacility> relationshipsOf(Account provider) {
         return [
-            SELECT Id, Name, HealthcareFacilityId, IsActive, Active__c, InitialStartDate, TerminationDate, Termination_Notes__c
+            SELECT Id, Name, HealthcareFacilityId, IsActive, Active__c, EffectiveFrom, EffectiveTo, Termination_Notes__c
             FROM HealthcarePractitionerFacility
             WHERE HealthcareProviderId = :provider.Healthcare_Provider__c
             ORDER BY CreatedDate DESC, Id DESC

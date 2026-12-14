@@ -4,13 +4,16 @@
  * relationships at facilities of the roster's Organization scope.
  *
  * A relationship is a HealthcarePractitionerFacility (HPF) linking the
- * Provider's HealthcareProvider to the facility's HealthcareFacility. For
- * intake it is ACTIVE when it has not ended: TerminationDate is blank or after
+ * Provider's HealthcareProvider to the facility's HealthcareFacility. Its
+ * start and end dates are EffectiveFrom and EffectiveTo (decided 2026-12-14;
+ * InitialStartDate and TerminationDate are no longer read or written), named
+ * only by RelationshipCsvMapping.START_DATE_MAPPING and TERMINATION_DATE_MAPPING.
+ * For intake it is ACTIVE when it has not ended: EffectiveTo is blank or after
  * the run date (decided 2026-11-06). This follows the org's Active__c formula
- * (started, and not past its TerminationDate) except that:
+ * (started, and not past its EffectiveTo) except that:
  *   - an HPF that starts in the future counts as active, so a create row does
  *     not duplicate it and a terminate row can end it;
- *   - an HPF whose TerminationDate is the run date counts as ended, although
+ *   - an HPF whose EffectiveTo is the run date counts as ended, although
  *     Active__c stays true through that day, so a same-day re-run does not
  *     terminate it again or treat it as existing.
  *
@@ -25,7 +28,7 @@
  *                                         the HPF has not started yet      UPDATED
  *                                         or nothing (a start date that
  *                                         can't be changed gets a warning) UNCHANGED
- *     Terminate Single  active HPF     -> TerminationDate = the file's      TERMINATED
+ *     Terminate Single  active HPF     -> EffectiveTo = the file's          TERMINATED
  *                                         Termination Date, or the run
  *                                         date; Termination_Notes__c if
  *                                         given (UNCHANGED if both already
@@ -323,16 +326,20 @@ public with sharing class RelationshipIntakeService {
         // Their names come from Schema tokens, never from the file.
         Set<String> fields = new Set<String>{
             'Id', 'HealthcareProviderId', 'HealthcareFacilityId', 'HealthcareFacility.Name',
-            'HealthcareFacility.Legal_Owner__c', 'InitialStartDate', 'TerminationDate', 'Termination_Notes__c'
+            'HealthcareFacility.Legal_Owner__c',
+            RelationshipCsvMapping.START_DATE_MAPPING.getFieldName(),
+            RelationshipCsvMapping.TERMINATION_DATE_MAPPING.getFieldName(),
+            RelationshipCsvMapping.TERMINATION_NOTES_MAPPING.getFieldName()
         };
         for (ProviderCsvMapping.FieldMapping mapping : RelationshipCsvMapping.RELATIONSHIP_MAPPINGS) {
             fields.add(mapping.getFieldName());
         }
+        String endDateField = RelationshipCsvMapping.TERMINATION_DATE_MAPPING.getFieldName();
         return (List<HealthcarePractitionerFacility>) Database.queryWithBinds(
             'SELECT ' + String.join(new List<String>(fields), ', ') +
             ' FROM HealthcarePractitionerFacility' +
             ' WHERE HealthcareProviderId IN :healthcareProviderIds' +
-            ' AND (TerminationDate = NULL OR TerminationDate > :runDate)' +
+            ' AND (' + endDateField + ' = NULL OR ' + endDateField + ' > :runDate)' +
             ' ORDER BY CreatedDate, Id',
             new Map<String, Object>{ 'healthcareProviderIds' => healthcareProviderIds, 'runDate' => runDate },
             AccessLevel.SYSTEM_MODE
@@ -432,8 +439,8 @@ public with sharing class RelationshipIntakeService {
         RosterIntakeRow.Result result = state.result;
         Boolean changed = false;
         for (Entry entry : pair.active) {
-            Date stored = entry.record.InitialStartDate;
-            Date endDate = entry.record.TerminationDate;
+            Date stored = entry.startDate();
+            Date endDate = entry.endDate();
             if (incoming == stored) {
                 continue;
             }
@@ -445,7 +452,7 @@ public with sharing class RelationshipIntakeService {
                 result.warn(RosterIntakeIssues.START_DATE_DIFFERS, RelationshipCsvMapping.START_DATE_HEADER,
                     'The relationship already started on ' + stored.format() + '; the file\'s ' + incoming.format() +
                     ' was not applied (a start date can only be changed before the relationship starts).');
-            } else if (endDate != null && incoming > endDate) {
+            } else if (endDate != null && incoming >= endDate) {
                 result.warn(RosterIntakeIssues.START_DATE_DIFFERS, RelationshipCsvMapping.START_DATE_HEADER,
                     'The relationship ends on ' + endDate.format() + ', so it cannot start on ' + incoming.format() +
                     '; its start date ' + stored.format() + ' was kept.');
@@ -485,8 +492,9 @@ public with sharing class RelationshipIntakeService {
 
     /*
      * Only these fields are set (decided 2026-10-18): not AccountId or PractitionerId
-     * (the older Health Cloud link fields), Predecessor_Record__c, EffectiveFrom,
-     * EffectiveTo or IsActive.
+     * (the older Health Cloud link fields), Predecessor_Record__c, IsActive,
+     * InitialStartDate or TerminationDate. The start date is EffectiveFrom
+     * (START_DATE_MAPPING, decided 2026-12-14); EffectiveTo is left blank.
      */
     private static HealthcarePractitionerFacility newRelationship(RowState state, Date runDate) {
         HealthcarePractitionerFacility relationship = new HealthcarePractitionerFacility(
@@ -524,18 +532,21 @@ public with sharing class RelationshipIntakeService {
     }
 
     /*
-     * A termination may not end a relationship before it starts (decided 2026-11-06).
+     * A termination may not end a relationship before it starts (decided 2026-11-06),
+     * nor on the day it starts: the platform requires EffectiveFrom to be before
+     * EffectiveTo (2026-12-14).
      * Checks every relationship the row would end before ending any, so a Terminate
      * All row is all or nothing. Returns whether the row failed.
      */
     private static Boolean failIfBeforeStart(List<Pair> pairs, Termination termination, RowState state) {
         for (Pair pair : pairs) {
             for (Entry entry : pair.active) {
-                Date startDate = entry.record.InitialStartDate;
-                if (startDate != null && termination.endDate < startDate) {
+                Date startDate = entry.startDate();
+                if (startDate != null && termination.endDate <= startDate) {
                     state.result.fail(RosterIntakeIssues.TERMINATION_BEFORE_START, 'Provider "' + state.provider.Name +
                         '"\'s relationship with facility "' + pair.facilityName + '" starts on ' + startDate.format() +
-                        ', so it cannot end on ' + termination.endDate.format() + '. Nothing was terminated.');
+                        ', so it can only end after that day, not on ' + termination.endDate.format() +
+                        '. Nothing was terminated.');
                     return true;
                 }
             }
@@ -573,6 +584,18 @@ public with sharing class RelationshipIntakeService {
 
         Boolean isNew() {
             return record.Id == null;
+        }
+
+        Date startDate() {
+            return (Date) record.get(RelationshipCsvMapping.START_DATE_MAPPING.field);
+        }
+
+        Date endDate() {
+            return (Date) record.get(RelationshipCsvMapping.TERMINATION_DATE_MAPPING.field);
+        }
+
+        String terminationNotes() {
+            return (String) record.get(RelationshipCsvMapping.TERMINATION_NOTES_MAPPING.field);
         }
 
         void set(Schema.SObjectField field, Object value, RosterIntakeRow.Result result) {
@@ -613,11 +636,11 @@ public with sharing class RelationshipIntakeService {
         Boolean terminate(Termination termination, RosterIntakeRow.Result result) {
             Boolean changed = false;
             for (Entry entry : active) {
-                if (entry.record.TerminationDate != termination.endDate) {
+                if (entry.endDate() != termination.endDate) {
                     entry.set(RelationshipCsvMapping.TERMINATION_DATE_MAPPING.field, termination.endDate, result);
                     changed = true;
                 }
-                if (termination.notes != null && !termination.notes.equals(entry.record.Termination_Notes__c)) {
+                if (termination.notes != null && !termination.notes.equals(entry.terminationNotes())) {
                     entry.set(RelationshipCsvMapping.TERMINATION_NOTES_MAPPING.field, termination.notes, result);
                     changed = true;
                 }

@@ -126,7 +126,7 @@ public inherited sharing class RosterIntakeIssues {
         'A terminate row has a malformed Termination Date (RelationshipIntakeService).');
     public static final Issue TERMINATION_BEFORE_START = new Issue(
         'TERMINATION_BEFORE_START', SEVERITY_ERROR, FileType.RELATIONSHIPS,
-        'A termination would end a relationship before its start date; with Terminate = All, nothing is '
+        'A termination would end a relationship on or before its start date; with Terminate = All, nothing is '
         + 'terminated if any relationship would (RelationshipIntakeService).');
     public static final Issue START_DATE_IGNORED = new Issue('START_DATE_IGNORED', SEVERITY_WARNING, FileType.RELATIONSHIPS,
         'A terminate row gives a Relationship Start Date, which terminations ignore (RelationshipIntakeService).');

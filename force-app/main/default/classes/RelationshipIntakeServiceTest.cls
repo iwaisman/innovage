@@ -106,9 +106,9 @@ private class RelationshipIntakeServiceTest {
         Assert.areEqual(1, relationships.size(), 'One relationship');
         HealthcarePractitionerFacility relationship = relationships[0];
         Assert.isFalse(relationship.IsActive, 'IsActive is never set (it defaults to false)');
-        Assert.isNull(relationship.TerminationDate, 'Not ended');
+        Assert.isNull(relationship.EffectiveTo, 'Not ended');
         Assert.isTrue(relationship.Active__c, 'Active by the org\'s formula: started, not ended');
-        Assert.areEqual(Date.newInstance(2026, 3, 15), relationship.InitialStartDate, 'Start date from the file');
+        Assert.areEqual(Date.newInstance(2026, 3, 15), relationship.EffectiveFrom, 'Start date from the file');
         Assert.areEqual(facility(MAIN).Healthcare_Facility__c, relationship.HealthcareFacilityId, 'Linked to the facility');
         Assert.areEqual(provider('Alpha').Name + ' @ ' + MAIN, relationship.Name, 'Name is "<Provider> @ <Facility>"');
         Assert.areEqual(provider('Alpha').Id, result.issueValuesByField.get(Roster_Intake_Issue__c.Provider__c), 'Issue links the Provider');
@@ -149,13 +149,13 @@ private class RelationshipIntakeServiceTest {
         Assert.areEqual(RosterIntakeRow.Outcome.UNCHANGED, result.outcome, 'Errors: ' + result.errors);
         Assert.isTrue(hasWarning(result, RosterIntakeIssues.START_DATE_DIFFERS.code), 'Warns it was not applied: ' + result.warnings);
         Assert.isTrue(result.warnings[0].message.contains('a start date can only be changed before the relationship starts'), 'Says why: ' + result.warnings[0].message);
-        Assert.isNull(RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].InitialStartDate, 'Only set when created');
+        Assert.isNull(RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].EffectiveFrom, 'Only set when created');
     }
 
     @IsTest
     static void shouldWarn_WhenStartDateDiffersFromActiveRelationship() {
         HealthcarePractitionerFacility existing = RelationshipTestDataFactory.createRelationship(provider('Alpha'), facility(MAIN), null);
-        update new HealthcarePractitionerFacility(Id = existing.Id, InitialStartDate = Date.newInstance(2024, 6, 1));
+        update new HealthcarePractitionerFacility(Id = existing.Id, EffectiveFrom = Date.newInstance(2024, 6, 1));
         Map<String, String> row = createRow(MAIN);
         row.put(RelationshipCsvMapping.START_DATE_HEADER, '01/02/2025');
 
@@ -165,7 +165,7 @@ private class RelationshipIntakeServiceTest {
 
         Assert.areEqual(RosterIntakeRow.Outcome.UNCHANGED, result.outcome, 'Errors: ' + result.errors);
         Assert.isTrue(hasWarning(result, RosterIntakeIssues.START_DATE_DIFFERS.code), 'Warns: ' + result.warnings);
-        Assert.areEqual(Date.newInstance(2024, 6, 1), RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].InitialStartDate, 'Not overwritten');
+        Assert.areEqual(Date.newInstance(2024, 6, 1), RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].EffectiveFrom, 'Not overwritten');
     }
 
     @IsTest
@@ -182,7 +182,7 @@ private class RelationshipIntakeServiceTest {
         List<HealthcarePractitionerFacility> relationships = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'));
         Assert.areEqual(2, relationships.size(), 'The old one is kept, not reactivated');
         Assert.areNotEqual(old.Id, relationships[0].Id, 'A new relationship');
-        Assert.areEqual(Date.today(), relationships[0].InitialStartDate, 'A blank start date becomes the run date');
+        Assert.areEqual(Date.today(), relationships[0].EffectiveFrom, 'A blank start date becomes the run date');
         Assert.isTrue(relationships[0].Active__c, 'So the new one is active');
     }
 
@@ -201,7 +201,7 @@ private class RelationshipIntakeServiceTest {
     @IsTest
     static void shouldTreatAsExisting_WhenStartDateInFuture() {
         HealthcarePractitionerFacility future = RelationshipTestDataFactory.createRelationship(provider('Alpha'), facility(MAIN), null);
-        update new HealthcarePractitionerFacility(Id = future.Id, InitialStartDate = Date.today().addDays(30));
+        update new HealthcarePractitionerFacility(Id = future.Id, EffectiveFrom = Date.today().addDays(30));
 
         Test.startTest();
         RosterIntakeRow.Result result = ingest(createRow(MAIN));
@@ -259,7 +259,7 @@ private class RelationshipIntakeServiceTest {
         Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, terminated.outcome, 'Errors: ' + terminated.errors);
         Assert.isTrue(hasWarning(terminated, RosterIntakeIssues.MULTIPLE_ACTIVE_RELATIONSHIPS.code), 'Terminate warns: ' + terminated.warnings);
         for (HealthcarePractitionerFacility relationship : RelationshipTestDataFactory.relationshipsOf(alpha)) {
-            Assert.areEqual(Date.today(), relationship.TerminationDate, 'Both terminated');
+            Assert.areEqual(Date.today(), relationship.EffectiveTo, 'Both terminated');
         }
     }
 
@@ -278,7 +278,47 @@ private class RelationshipIntakeServiceTest {
         Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, result.outcome, 'Errors: ' + result.errors);
         HealthcarePractitionerFacility relationship = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0];
         Assert.isTrue(relationship.IsActive, 'IsActive is left as it was');
-        Assert.areEqual(Date.today(), relationship.TerminationDate, 'Terminated as of the run date');
+        Assert.areEqual(Date.today(), relationship.EffectiveTo, 'Terminated as of the run date');
+    }
+
+    @IsTest
+    static void shouldUseEffectiveDates_AndIgnoreLegacyDateFields() {
+        // Ended only by the legacy TerminationDate: intake and Active__c ignore it.
+        HealthcarePractitionerFacility legacy = RelationshipTestDataFactory.createRelationship(provider('Alpha'), facility(MAIN), null);
+        update new HealthcarePractitionerFacility(
+            Id = legacy.Id, EffectiveFrom = Date.today().addDays(-60),
+            InitialStartDate = Date.today().addDays(-60), TerminationDate = Date.today().addDays(-30)
+        );
+        Map<String, String> terminate = createRow(MAIN);
+        terminate.put(RelationshipCsvMapping.TERMINATE_HEADER, 'Single');
+        terminate.put(RelationshipCsvMapping.TERMINATION_DATE_HEADER, mmddyyyy(Date.today().addDays(-1)));
+
+        Test.startTest();
+        RosterIntakeRow.Result existing = ingest(createRow(MAIN));
+        Boolean activeBefore = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].Active__c;
+        RosterIntakeRow.Result terminated = ingest(terminate);
+        RosterIntakeRow.Result created = ingest(createRow(MAIN));
+        Test.stopTest();
+
+        Assert.areEqual(RosterIntakeRow.Outcome.UNCHANGED, existing.outcome, 'Still active by EffectiveTo: ' + existing.errors);
+        Assert.isTrue(activeBefore, 'Active__c follows EffectiveFrom/EffectiveTo, not TerminationDate');
+        Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, terminated.outcome, 'Errors: ' + terminated.errors);
+        Assert.areEqual(RosterIntakeRow.Outcome.INSERTED, created.outcome, 'Ended by EffectiveTo, so a new one: ' + created.errors);
+
+        Map<Id, HealthcarePractitionerFacility> stored = new Map<Id, HealthcarePractitionerFacility>([
+            SELECT Id, EffectiveFrom, EffectiveTo, InitialStartDate, TerminationDate, Active__c
+            FROM HealthcarePractitionerFacility
+            WHERE HealthcareProviderId = :provider('Alpha').Healthcare_Provider__c
+        ]);
+        HealthcarePractitionerFacility ended = stored.remove(legacy.Id);
+        Assert.areEqual(Date.today().addDays(-1), ended.EffectiveTo, 'Ended through EffectiveTo');
+        Assert.areEqual(Date.today().addDays(-30), ended.TerminationDate, 'Legacy end date not written');
+        Assert.isFalse(ended.Active__c, 'Ended by the formula');
+        HealthcarePractitionerFacility fresh = stored.values()[0];
+        Assert.areEqual(Date.today(), fresh.EffectiveFrom, 'Started through EffectiveFrom');
+        Assert.isNull(fresh.InitialStartDate, 'Legacy start date not written');
+        Assert.isNull(fresh.TerminationDate, 'Legacy end date not written');
+        Assert.isTrue(fresh.Active__c, 'Active by the formula');
     }
 
     @IsTest
@@ -331,7 +371,7 @@ private class RelationshipIntakeServiceTest {
         Id elsewhere = facility(ELSEWHERE).Healthcare_Facility__c;
         for (HealthcarePractitionerFacility relationship : RelationshipTestDataFactory.relationshipsOf(alpha)) {
             Boolean outOfScope = relationship.HealthcareFacilityId == elsewhere;
-            Assert.areEqual(outOfScope, relationship.TerminationDate == null, 'Only out-of-scope relationships are not terminated');
+            Assert.areEqual(outOfScope, relationship.EffectiveTo == null, 'Only out-of-scope relationships are not terminated');
         }
     }
 
@@ -558,6 +598,24 @@ private class RelationshipIntakeServiceTest {
 
     @IsTest
     static void shouldInsertTerminated_WhenCreatedThenTerminatedInSlice() {
+        Date tomorrow = Date.today().addDays(1);
+
+        Test.startTest();
+        List<RosterIntakeRow.Result> results = ingestSlice(new List<Map<String, String>>{
+            createRow(MAIN), terminateRow(MAIN, mmddyyyy(tomorrow), '')
+        });
+        Test.stopTest();
+
+        Assert.areEqual(RosterIntakeRow.Outcome.INSERTED, results[0].outcome, 'Errors: ' + results[0].errors);
+        Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, results[1].outcome, 'Errors: ' + results[1].errors);
+        List<HealthcarePractitionerFacility> relationships = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'));
+        Assert.areEqual(1, relationships.size(), 'One record');
+        Assert.areEqual(Date.today(), relationships[0].EffectiveFrom, 'Saved in its final state: started');
+        Assert.areEqual(tomorrow, relationships[0].EffectiveTo, 'Terminated as the file says');
+    }
+
+    @IsTest
+    static void shouldFailTermination_WhenCreatedThenTerminatedSameDayInSlice() {
         Map<String, String> terminate = createRow(MAIN);
         terminate.put(RelationshipCsvMapping.TERMINATE_HEADER, 'Single');
 
@@ -566,11 +624,10 @@ private class RelationshipIntakeServiceTest {
         Test.stopTest();
 
         Assert.areEqual(RosterIntakeRow.Outcome.INSERTED, results[0].outcome, 'Errors: ' + results[0].errors);
-        Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, results[1].outcome, 'Errors: ' + results[1].errors);
+        assertError(results[1], RosterIntakeIssues.TERMINATION_BEFORE_START.code);
         List<HealthcarePractitionerFacility> relationships = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'));
         Assert.areEqual(1, relationships.size(), 'One record');
-        Assert.areEqual(Date.today(), relationships[0].InitialStartDate, 'Saved in its final state: started');
-        Assert.areEqual(Date.today(), relationships[0].TerminationDate, 'Terminated on the run date');
+        Assert.isNull(relationships[0].EffectiveTo, 'Starts today, so it cannot also end today');
     }
 
     @IsTest
@@ -588,23 +645,26 @@ private class RelationshipIntakeServiceTest {
         List<HealthcarePractitionerFacility> relationships = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'));
         Assert.areEqual(2, relationships.size(), 'Old and new');
         Assert.areNotEqual(old.Id, relationships[0].Id, 'Newest is the new one');
-        Assert.isNull(relationships[0].TerminationDate, 'New is not ended');
-        Assert.areEqual(Date.today(), relationships[1].TerminationDate, 'Old is terminated');
+        Assert.isNull(relationships[0].EffectiveTo, 'New is not ended');
+        Assert.areEqual(Date.today(), relationships[1].EffectiveTo, 'Old is terminated');
     }
 
     @IsTest
     static void shouldTerminatePendingCreates_WhenAllFollowsInSlice() {
         Test.startTest();
+        Date tomorrow = Date.today().addDays(1);
+        Map<String, String> terminateAll = RelationshipTestDataFactory.row(ALPHA_NPI, '', 'All');
+        terminateAll.put(RelationshipCsvMapping.TERMINATION_DATE_HEADER, mmddyyyy(tomorrow));
         List<RosterIntakeRow.Result> results = ingestSlice(new List<Map<String, String>>{
             createRow(MAIN),
             createRow(OAK),
-            RelationshipTestDataFactory.row(ALPHA_NPI, '', 'All')
+            terminateAll
         });
         Test.stopTest();
 
         Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, results[2].outcome, 'Errors: ' + results[2].errors);
         for (HealthcarePractitionerFacility relationship : RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))) {
-            Assert.areEqual(Date.today(), relationship.TerminationDate, 'Both inserted already terminated');
+            Assert.areEqual(tomorrow, relationship.EffectiveTo, 'Both inserted already terminated');
         }
     }
 
@@ -625,7 +685,7 @@ private class RelationshipIntakeServiceTest {
 
     private static HealthcarePractitionerFacility fieldsOf(String providerLastName) {
         return [
-            SELECT Limitations__c, Scheduling_Site__c, Telemedicine_Capability__c, TerminationDate
+            SELECT Limitations__c, Scheduling_Site__c, Telemedicine_Capability__c, EffectiveTo
             FROM HealthcarePractitionerFacility
             WHERE HealthcareProviderId = :provider(providerLastName).Healthcare_Provider__c
             ORDER BY CreatedDate DESC, Id DESC
@@ -763,7 +823,7 @@ private class RelationshipIntakeServiceTest {
 
         Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, result.outcome, 'Errors: ' + result.errors);
         HealthcarePractitionerFacility relationship = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0];
-        Assert.areEqual(lastMonth, relationship.TerminationDate, 'The file\'s date, back-dated');
+        Assert.areEqual(lastMonth, relationship.EffectiveTo, 'The file\'s date, back-dated');
         Assert.areEqual('Moved away', relationship.Termination_Notes__c, 'Notes overwritten');
     }
 
@@ -778,7 +838,7 @@ private class RelationshipIntakeServiceTest {
 
         Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, result.outcome, 'Errors: ' + result.errors);
         HealthcarePractitionerFacility relationship = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0];
-        Assert.areEqual(Date.today(), relationship.TerminationDate, 'The run date when none is given');
+        Assert.areEqual(Date.today(), relationship.EffectiveTo, 'The run date when none is given');
         Assert.areEqual('Old notes', relationship.Termination_Notes__c, 'Kept');
     }
 
@@ -800,7 +860,7 @@ private class RelationshipIntakeServiceTest {
         Assert.areEqual(RosterIntakeRow.Outcome.UNCHANGED, again.outcome, 'Same date again: nothing to change');
         List<HealthcarePractitionerFacility> relationships = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'));
         Assert.areEqual(1, relationships.size(), 'No duplicate');
-        Assert.areEqual(nextMonth, relationships[0].TerminationDate, 'Scheduled end');
+        Assert.areEqual(nextMonth, relationships[0].EffectiveTo, 'Scheduled end');
     }
 
     @IsTest
@@ -812,20 +872,20 @@ private class RelationshipIntakeServiceTest {
         Test.stopTest();
 
         Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, result.outcome, 'Errors: ' + result.errors);
-        Assert.areEqual(Date.today(), RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].TerminationDate, 'Replaced by the run date');
+        Assert.areEqual(Date.today(), RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].EffectiveTo, 'Replaced by the run date');
     }
 
     @IsTest
     static void shouldFail_WhenTerminationBeforeStart() {
         HealthcarePractitionerFacility future = RelationshipTestDataFactory.createRelationship(provider('Alpha'), facility(MAIN), null);
-        update new HealthcarePractitionerFacility(Id = future.Id, InitialStartDate = Date.today().addDays(30));
+        update new HealthcarePractitionerFacility(Id = future.Id, EffectiveFrom = Date.today().addDays(30));
 
         Test.startTest();
         RosterIntakeRow.Result result = ingest(terminateRow(MAIN, '', ''));
         Test.stopTest();
 
         assertError(result, RosterIntakeIssues.TERMINATION_BEFORE_START.code);
-        Assert.isNull(RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].TerminationDate, 'Not terminated');
+        Assert.isNull(RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].EffectiveTo, 'Not terminated');
     }
 
     @IsTest
@@ -833,7 +893,7 @@ private class RelationshipIntakeServiceTest {
         Account alpha = provider('Alpha');
         RelationshipTestDataFactory.createRelationship(alpha, facility(MAIN), null);
         HealthcarePractitionerFacility future = RelationshipTestDataFactory.createRelationship(alpha, facility(OAK), null);
-        update new HealthcarePractitionerFacility(Id = future.Id, InitialStartDate = Date.today().addDays(30));
+        update new HealthcarePractitionerFacility(Id = future.Id, EffectiveFrom = Date.today().addDays(30));
         Map<String, String> row = RelationshipTestDataFactory.row(ALPHA_NPI, '', 'All');
 
         Test.startTest();
@@ -842,21 +902,23 @@ private class RelationshipIntakeServiceTest {
 
         assertError(result, RosterIntakeIssues.TERMINATION_BEFORE_START.code);
         for (HealthcarePractitionerFacility relationship : RelationshipTestDataFactory.relationshipsOf(alpha)) {
-            Assert.isNull(relationship.TerminationDate, 'All or nothing');
+            Assert.isNull(relationship.EffectiveTo, 'All or nothing');
         }
     }
 
     @IsTest
-    static void shouldAllowTermination_WhenOnStartDate() {
+    static void shouldFail_WhenTerminationOnStartDate() {
         HealthcarePractitionerFacility future = RelationshipTestDataFactory.createRelationship(provider('Alpha'), facility(MAIN), null);
         Date start = Date.today().addDays(30);
-        update new HealthcarePractitionerFacility(Id = future.Id, InitialStartDate = start);
+        update new HealthcarePractitionerFacility(Id = future.Id, EffectiveFrom = start);
 
         Test.startTest();
         RosterIntakeRow.Result result = ingest(terminateRow(MAIN, mmddyyyy(start), ''));
         Test.stopTest();
 
-        Assert.areEqual(RosterIntakeRow.Outcome.TERMINATED, result.outcome, 'Ending on the start date is allowed: ' + result.errors);
+        // The platform requires EffectiveFrom to be before EffectiveTo.
+        assertError(result, RosterIntakeIssues.TERMINATION_BEFORE_START.code);
+        Assert.isNull(RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].EffectiveTo, 'Not terminated');
     }
 
     @IsTest
@@ -885,7 +947,7 @@ private class RelationshipIntakeServiceTest {
         Test.stopTest();
 
         assertError(result, RosterIntakeIssues.INVALID_TERMINATION_DATE.code);
-        Assert.isNull(RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].TerminationDate, 'Not terminated');
+        Assert.isNull(RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].EffectiveTo, 'Not terminated');
     }
 
     @IsTest
@@ -908,7 +970,7 @@ private class RelationshipIntakeServiceTest {
         HealthcarePractitionerFacility relationship = RelationshipTestDataFactory.createRelationship(
             provider('Alpha'), facility(MAIN), terminationDate
         );
-        update new HealthcarePractitionerFacility(Id = relationship.Id, InitialStartDate = Date.today().addDays(days));
+        update new HealthcarePractitionerFacility(Id = relationship.Id, EffectiveFrom = Date.today().addDays(days));
         return relationship;
     }
 
@@ -931,7 +993,7 @@ private class RelationshipIntakeServiceTest {
         Assert.areEqual(RosterIntakeRow.Outcome.UPDATED, result.outcome, 'Errors: ' + result.errors);
         Assert.areEqual(0, result.warnings.size(), 'No warning: ' + result.warnings);
         Assert.areEqual(RosterIntakeRow.Outcome.UNCHANGED, again.outcome, 'Same date again');
-        Assert.areEqual(earlier, RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].InitialStartDate, 'Moved');
+        Assert.areEqual(earlier, RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].EffectiveFrom, 'Moved');
     }
 
     @IsTest
@@ -945,7 +1007,7 @@ private class RelationshipIntakeServiceTest {
 
         Assert.areEqual(RosterIntakeRow.Outcome.UPDATED, result.outcome, 'Errors: ' + result.errors);
         HealthcarePractitionerFacility relationship = RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0];
-        Assert.areEqual(lastWeek, relationship.InitialStartDate, 'Back-dated');
+        Assert.areEqual(lastWeek, relationship.EffectiveFrom, 'Back-dated');
         Assert.isTrue(relationship.Active__c, 'So now active');
     }
 
@@ -959,7 +1021,7 @@ private class RelationshipIntakeServiceTest {
 
         Assert.areEqual(RosterIntakeRow.Outcome.UNCHANGED, result.outcome, 'Errors: ' + result.errors);
         Assert.areEqual(RosterIntakeIssues.START_DATE_DIFFERS.code, result.warnings[0].code, 'Warns');
-        Assert.areEqual(Date.today().addDays(-10), RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].InitialStartDate, 'Kept');
+        Assert.areEqual(Date.today().addDays(-10), RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].EffectiveFrom, 'Kept');
     }
 
     @IsTest
@@ -973,7 +1035,7 @@ private class RelationshipIntakeServiceTest {
         Assert.areEqual(RosterIntakeRow.Outcome.UNCHANGED, result.outcome, 'Errors: ' + result.errors);
         Assert.areEqual(RosterIntakeIssues.START_DATE_DIFFERS.code, result.warnings[0].code, 'Warns');
         Assert.isTrue(result.warnings[0].message.contains('so it cannot start on'), 'Says why: ' + result.warnings[0].message);
-        Assert.areEqual(Date.today().addDays(30), RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].InitialStartDate, 'Kept');
+        Assert.areEqual(Date.today().addDays(30), RelationshipTestDataFactory.relationshipsOf(provider('Alpha'))[0].EffectiveFrom, 'Kept');
     }
 
     @IsTest

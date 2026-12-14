@@ -28,7 +28,9 @@ public inherited sharing class RelationshipCsvMapping {
     public static final String TERMINATION_NOTES_HEADER = 'Termination Notes';
 
     /*
-     * The relationship's dates. A malformed value rejects the row (unlike
+     * The relationship's dates: EffectiveFrom and EffectiveTo (decided 2026-12-14;
+     * InitialStartDate and TerminationDate are not used). RelationshipIntakeService
+     * reads and writes them only through these mappings. A malformed value rejects the row (unlike
      * RELATIONSHIP_MAPPINGS, where it is ignored with a warning), and the
      * UpdatePolicy is not consulted: RelationshipIntakeService applies its own
      * rules. The start date is written to a new relationship (the run date when
@@ -37,11 +39,11 @@ public inherited sharing class RelationshipCsvMapping {
      * (the run date when blank).
      */
     public static final ProviderCsvMapping.FieldMapping START_DATE_MAPPING = new ProviderCsvMapping.FieldMapping(
-        START_DATE_HEADER, HealthcarePractitionerFacility.InitialStartDate,
+        START_DATE_HEADER, HealthcarePractitionerFacility.EffectiveFrom,
         ProviderCsvMapping.ValueType.ANY_DATE, ProviderCsvMapping.UpdatePolicy.OVERWRITE
     );
     public static final ProviderCsvMapping.FieldMapping TERMINATION_DATE_MAPPING = new ProviderCsvMapping.FieldMapping(
-        TERMINATION_DATE_HEADER, HealthcarePractitionerFacility.TerminationDate,
+        TERMINATION_DATE_HEADER, HealthcarePractitionerFacility.EffectiveTo,
         ProviderCsvMapping.ValueType.ANY_DATE, ProviderCsvMapping.UpdatePolicy.OVERWRITE
     );
 

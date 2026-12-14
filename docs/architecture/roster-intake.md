@@ -408,11 +408,19 @@ Details are in
 A relationship is a `HealthcarePractitionerFacility` (HPF) linking a Provider's
 `HealthcareProvider` (found through `Account.Healthcare_Provider__c`) to a
 facility's `HealthcareFacility` (found through `Account.Healthcare_Facility__c`).
-For intake it is **active** when it has not ended: `TerminationDate` is blank
+Its start and end dates are `EffectiveFrom` and `EffectiveTo` (decided
+2026-12-14); `InitialStartDate` and `TerminationDate` are neither read nor
+written. The service names them only through
+`RelationshipCsvMapping.START_DATE_MAPPING` and `TERMINATION_DATE_MAPPING`.
+The platform requires `EffectiveFrom` to be before `EffectiveTo`, so a
+relationship cannot end on the day it starts.
+For intake it is **active** when it has not ended: `EffectiveTo` is blank
 or after the run date (decided 2026-11-06). This follows the org's `Active__c`
-formula (started, and not past `TerminationDate`) except that an HPF starting
+formula (kept in the repo:
+`objects/HealthcarePractitionerFacility/fields/Active__c`; started, and not
+past `EffectiveTo`) except that an HPF starting
 in the future counts as active (so it is not duplicated and can be terminated),
-and one whose `TerminationDate` is the run date counts as ended (so a same-day
+and one whose `EffectiveTo` is the run date counts as ended (so a same-day
 re-run neither terminates it again nor treats it as existing). `IsActive` is
 neither read nor written.
 HealthcareFacility is assumed to be one-to-one with its facility Account, so
@@ -474,9 +482,9 @@ For a list of rows it:
 
    | Terminate | Ledger state | Result | Outcome |
    |---|---|---|---|
-   | blank | no active HPF | New HPF: Name "Provider @ Facility", both links, `InitialStartDate` (the run date if the file's is blank, since `Active__c` needs one) and the relationship fields (`RelationshipCsvMapping.RELATIONSHIP_MAPPINGS`: Limitations, Scheduling URL, Telemedicine) from the file. Nothing else is set (not `AccountId`, `PractitionerId`, `Predecessor_Record__c`, `EffectiveFrom` or `EffectiveTo`). A Provider who returns to a facility gets a new HPF; the terminated one is left as it is | INSERTED |
-   | blank | active HPF | The relationship fields that differ (compared exactly; blank values change nothing) are updated, as each mapping's update policy allows. The start date can only be changed before the HPF starts (`updateStartDate`): when the stored one is after the run date, a different file date replaces it, unless it would follow the HPF's `TerminationDate`. Otherwise (started, no stored date, or after the end) a different file date gets a START_DATE_DIFFERS warning | UPDATED / UNCHANGED |
-   | Single | active HPF | `TerminationDate` = the file's Termination Date, or the run date; `Termination_Notes__c` = the file's notes if given. A date before an HPF's start date is a TERMINATION_BEFORE_START error (for All, checked for every HPF before ending any). An HPF ending after the run date stays active in the ledger | TERMINATED (UNCHANGED if it already had both) |
+   | blank | no active HPF | New HPF: Name "Provider @ Facility", both links, `EffectiveFrom` (the run date if the file's is blank, since `Active__c` needs one) and the relationship fields (`RelationshipCsvMapping.RELATIONSHIP_MAPPINGS`: Limitations, Scheduling URL, Telemedicine) from the file. Nothing else is set (not `AccountId`, `PractitionerId`, `Predecessor_Record__c`, `InitialStartDate`, `TerminationDate` or `EffectiveTo`). A Provider who returns to a facility gets a new HPF; the terminated one is left as it is | INSERTED |
+   | blank | active HPF | The relationship fields that differ (compared exactly; blank values change nothing) are updated, as each mapping's update policy allows. The start date can only be changed before the HPF starts (`updateStartDate`): when the stored one is after the run date, a different file date replaces it, unless it would fall on or after the HPF's `EffectiveTo`. Otherwise (started, no stored date, or after the end) a different file date gets a START_DATE_DIFFERS warning | UPDATED / UNCHANGED |
+   | Single | active HPF | `EffectiveTo` = the file's Termination Date, or the run date; `Termination_Notes__c` = the file's notes if given. A date on or before an HPF's start date is a TERMINATION_BEFORE_START error (so an HPF created by an earlier row of the slice, starting on the run date, cannot be terminated on the run date) (for All, checked for every HPF before ending any). An HPF ending after the run date stays active in the ledger | TERMINATED (UNCHANGED if it already had both) |
    | Single | none | Nothing; NO_ACTIVE_RELATIONSHIP warning | UNCHANGED |
    | All | — | Terminate every active HPF of the Provider at an in-scope facility; if none, NO_ACTIVE_RELATIONSHIP warning | TERMINATED / UNCHANGED |
 

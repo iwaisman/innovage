@@ -159,7 +159,7 @@ them.
 | `AccountId` | Not set |
 | `PractitionerId` | Not set |
 | `Predecessor_Record__c` | Not used |
-| `EffectiveFrom` / `EffectiveTo` | Not used |
+| `EffectiveFrom` / `EffectiveTo` | ~~Not used~~ **Superseded 2026-12-14:** they are the relationship's start and end dates, replacing `InitialStartDate` / `TerminationDate` (no longer read or written). `Active__c` uses them. A relationship cannot end on its start date (platform rule). Existing data was not migrated. |
 | Facility NPI | `Account.Group_Type_2_NPI__c` (not `HealthcareFacility.NPI_Type_2__c`) |
 | HealthcareFacility per facility Account | Assumed one-to-one: no other HealthcareFacility points to the same Account through `AccountId`, so `Account.Healthcare_Facility__c` is the only link to consider |
 
