@@ -22,6 +22,7 @@ public inherited sharing class RelationshipCsvMapping {
     public static final String LIMITATIONS_HEADER = 'Limitations';
     public static final String SCHEDULING_URL_HEADER = 'Practitioner Scheduling URL';
     public static final String TELEMEDICINE_HEADER = 'Telemedicine Capability';
+    public static final String INCLUDE_IN_DIRECTORY_HEADER = 'Include in Directory?';
 
     /* Optional columns, used only by terminate rows; a create row that fills them in is an error. */
     public static final String TERMINATION_DATE_HEADER = 'Termination Date';
@@ -78,7 +79,9 @@ public inherited sharing class RelationshipCsvMapping {
      * ignore them. Values are checked like the provider file's
      * (ProviderCsvMapping.check); an invalid one is ignored with a warning.
      *
-     * "Include in Directory?" is not mapped: Include_in_Directory__c is a formula.
+     * "Include in Directory?" is written, inverted, to Exclude_From_Directory__c
+     * (decided 2026-12-14): Yes -> false, No -> true. The Include_in_Directory__c
+     * formula is not involved.
      */
     public static final List<ProviderCsvMapping.FieldMapping> RELATIONSHIP_MAPPINGS = new List<ProviderCsvMapping.FieldMapping>{
         new ProviderCsvMapping.FieldMapping(
@@ -93,6 +96,10 @@ public inherited sharing class RelationshipCsvMapping {
         new ProviderCsvMapping.FieldMapping(
             TELEMEDICINE_HEADER, HealthcarePractitionerFacility.Telemedicine_Capability__c,
             ProviderCsvMapping.ValueType.YES_NO, ProviderCsvMapping.UpdatePolicy.OVERWRITE
+        ),
+        new ProviderCsvMapping.FieldMapping(
+            INCLUDE_IN_DIRECTORY_HEADER, HealthcarePractitionerFacility.Exclude_From_Directory__c,
+            ProviderCsvMapping.ValueType.YES_NO_INVERTED, ProviderCsvMapping.UpdatePolicy.OVERWRITE
         )
     };
 

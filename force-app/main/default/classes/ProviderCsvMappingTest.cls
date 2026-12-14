@@ -151,6 +151,25 @@ private class ProviderCsvMappingTest {
     }
 
     @IsTest
+    static void shouldInvertAnswer_ForYesNoInvertedType() {
+        ProviderCsvMapping.FieldMapping mapping = new ProviderCsvMapping.FieldMapping(
+            'Include in Directory?', HealthcarePractitionerFacility.Exclude_From_Directory__c,
+            ProviderCsvMapping.ValueType.YES_NO_INVERTED, ProviderCsvMapping.UpdatePolicy.OVERWRITE
+        );
+
+        Test.startTest();
+        ProviderCsvMapping.CheckedValue yes = ProviderCsvMapping.check(mapping, 'YES');
+        ProviderCsvMapping.CheckedValue no = ProviderCsvMapping.check(mapping, 'no');
+        ProviderCsvMapping.CheckedValue invalid = ProviderCsvMapping.check(mapping, 'Y');
+        Test.stopTest();
+
+        Assert.areEqual(false, yes.value, '"Yes" is stored as false');
+        Assert.areEqual(true, no.value, '"No" is stored as true');
+        Assert.isNull(invalid.value, 'Only Yes or No');
+        Assert.areEqual('not Yes or No', invalid.invalidReason, 'Reason');
+    }
+
+    @IsTest
     static void shouldApplyUpdatePolicies_InMayWrite() {
         ProviderCsvMapping.FieldMapping overwrite = new ProviderCsvMapping.FieldMapping(
             'A', Account.Phone, ProviderCsvMapping.ValueType.PHONE, ProviderCsvMapping.UpdatePolicy.OVERWRITE

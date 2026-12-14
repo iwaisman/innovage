@@ -258,10 +258,10 @@ private class RosterIntakeRunServiceTest {
     @IsTest
     static void shouldWarnOnceOfIgnoredColumns_WhenRelationshipsFileHasUnknownColumns() {
         List<String> headers = new List<String>(RelationshipCsvMapping.HEADERS);
-        headers.add(1, 'Include in Directory?');
+        headers.add(1, 'Provider Effective Date');
         headers.add('limitations'); // the known "Limitations", but in the wrong case
         Map<String, String> row = RelationshipTestDataFactory.row('', '', '');
-        row.put('Include in Directory?', 'Yes');
+        row.put('Provider Effective Date', '01/01/2026');
         row.put('limitations', 'None');
         String csv = ProviderTestDataFactory.toCsv(headers, new List<Map<String, String>>{ row, row.clone() });
 
@@ -281,9 +281,9 @@ private class RosterIntakeRunServiceTest {
             Assert.areEqual(1, issues.size(), 'One warning for the file, not one per row');
             Assert.areEqual(1, issues[0].Row_Number__c, 'Recorded on the header row');
             Assert.areEqual(RosterIntakeIssues.SEVERITY_WARNING, issues[0].Severity__c, 'A warning');
-            Assert.areEqual('Include in Directory?, limitations', issues[0].Column__c, 'Names both columns, in file order');
+            Assert.areEqual('Provider Effective Date, limitations', issues[0].Column__c, 'Names both columns, in file order');
             Assert.isTrue(
-                issues[0].Message__c.contains('"Include in Directory?", "limitations"'),
+                issues[0].Message__c.contains('"Provider Effective Date", "limitations"'),
                 'Message names them: ' + issues[0].Message__c
             );
             Assert.areEqual(0, reload(runId).Rows_With_Warnings__c ?? 0, 'The header is not counted as a row with warnings');

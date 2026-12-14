@@ -42,9 +42,11 @@ public inherited sharing class ProviderCsvMapping {
 
     /*
      * YES_NO is for checkbox fields: "Yes" or "No" in any case, stored as true or false.
+     * YES_NO_INVERTED is for a checkbox that answers the opposite question: "Yes" is
+     * stored as false and "No" as true (e.g. "Include in Directory?" -> Exclude_From_Directory__c).
      * ANY_DATE is any real MM/DD/YYYY date; PAST_DATE must also be before today.
      */
-    public enum ValueType { TEXT, PICKLIST, MULTI_PICKLIST, PHONE, EMAIL, ANY_DATE, PAST_DATE, SSN, NPI, STATE, ZIP, YES_NO }
+    public enum ValueType { TEXT, PICKLIST, MULTI_PICKLIST, PHONE, EMAIL, ANY_DATE, PAST_DATE, SSN, NPI, STATE, ZIP, YES_NO, YES_NO_INVERTED }
 
     public enum UpdatePolicy { OVERWRITE, FILL_IF_BLANK, INSERT_ONLY }
 
@@ -305,7 +307,8 @@ public inherited sharing class ProviderCsvMapping {
         ValueType.NPI => 'not a 10-digit NPI with a valid check digit',
         ValueType.STATE => 'not a 2-letter US state code',
         ValueType.ZIP => 'not a valid ZIP code (12345 or 12345-6789)',
-        ValueType.YES_NO => 'not Yes or No'
+        ValueType.YES_NO => 'not Yes or No',
+        ValueType.YES_NO_INVERTED => 'not Yes or No'
     };
 
     private static final Pattern PHONE_CHARACTERS = Pattern.compile('^[0-9()+.\\-\\s]+$');
@@ -579,6 +582,10 @@ public inherited sharing class ProviderCsvMapping {
             }
             when YES_NO {
                 return YES_NO_VALUES.get(value.toLowerCase());
+            }
+            when YES_NO_INVERTED {
+                Boolean answer = YES_NO_VALUES.get(value.toLowerCase());
+                return answer == null ? null : !answer;
             }
             when else {
                 return value;

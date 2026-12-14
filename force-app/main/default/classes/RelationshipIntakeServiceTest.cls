@@ -685,7 +685,7 @@ private class RelationshipIntakeServiceTest {
 
     private static HealthcarePractitionerFacility fieldsOf(String providerLastName) {
         return [
-            SELECT Limitations__c, Scheduling_Site__c, Telemedicine_Capability__c, EffectiveTo
+            SELECT Limitations__c, Scheduling_Site__c, Telemedicine_Capability__c, Exclude_From_Directory__c, EffectiveTo
             FROM HealthcarePractitionerFacility
             WHERE HealthcareProviderId = :provider(providerLastName).Healthcare_Provider__c
             ORDER BY CreatedDate DESC, Id DESC
@@ -747,6 +747,51 @@ private class RelationshipIntakeServiceTest {
         HealthcarePractitionerFacility saved = fieldsOf('Alpha');
         Assert.isFalse(saved.Telemedicine_Capability__c, 'Left at its default');
         Assert.areEqual('Adults only', saved.Limitations__c, 'Other values still set');
+    }
+
+    @IsTest
+    static void shouldExcludeFromDirectory_WhenIncludeInDirectoryIsNo() {
+        Map<String, String> row = createRow(MAIN);
+        row.put(RelationshipCsvMapping.INCLUDE_IN_DIRECTORY_HEADER, 'no');
+
+        Test.startTest();
+        RosterIntakeRow.Result result = ingest(row);
+        Test.stopTest();
+
+        Assert.areEqual(RosterIntakeRow.Outcome.INSERTED, result.outcome, 'Errors: ' + result.errors);
+        Assert.isTrue(fieldsOf('Alpha').Exclude_From_Directory__c, '"No" means excluded');
+    }
+
+    @IsTest
+    static void shouldIncludeInDirectory_WhenIncludeInDirectoryIsYes() {
+        HealthcarePractitionerFacility existing = RelationshipTestDataFactory.createRelationship(provider('Alpha'), facility(MAIN), null);
+        update new HealthcarePractitionerFacility(Id = existing.Id, Exclude_From_Directory__c = true);
+        Map<String, String> yes = createRow(MAIN);
+        yes.put(RelationshipCsvMapping.INCLUDE_IN_DIRECTORY_HEADER, 'Yes');
+
+        Test.startTest();
+        RosterIntakeRow.Result first = ingest(yes);
+        RosterIntakeRow.Result again = ingest(yes.clone());
+        Test.stopTest();
+
+        Assert.areEqual(RosterIntakeRow.Outcome.UPDATED, first.outcome, 'Errors: ' + first.errors);
+        Assert.areEqual(RosterIntakeRow.Outcome.UNCHANGED, again.outcome, 'Same value: ' + again.errors);
+        Assert.isFalse(fieldsOf('Alpha').Exclude_From_Directory__c, '"Yes" means not excluded');
+    }
+
+    @IsTest
+    static void shouldWarnAndSkipValue_WhenIncludeInDirectoryNotYesOrNo() {
+        Map<String, String> row = createRow(MAIN);
+        row.put(RelationshipCsvMapping.INCLUDE_IN_DIRECTORY_HEADER, 'Sometimes');
+
+        Test.startTest();
+        RosterIntakeRow.Result result = ingest(row);
+        Test.stopTest();
+
+        Assert.areEqual(RosterIntakeRow.Outcome.INSERTED, result.outcome, 'Still created: ' + result.errors);
+        Assert.areEqual(RelationshipCsvMapping.INCLUDE_IN_DIRECTORY_HEADER, result.warnings[0].column, 'Column');
+        Assert.isTrue(result.warnings[0].message.contains('not Yes or No'), 'Message: ' + result.warnings[0].message);
+        Assert.isFalse(fieldsOf('Alpha').Exclude_From_Directory__c, 'Left at its default');
     }
 
     @IsTest
@@ -1063,6 +1108,7 @@ private class RelationshipIntakeServiceTest {
         }
         Assert.isTrue(known.contains(RelationshipCsvMapping.TERMINATION_DATE_HEADER), 'Termination Date is known');
         Assert.isTrue(known.contains(RelationshipCsvMapping.TERMINATION_NOTES_HEADER), 'Termination Notes is known');
-        Assert.isFalse(known.contains('Include in Directory?'), 'The unmapped formula column is not known');
+        Assert.isTrue(known.contains(RelationshipCsvMapping.INCLUDE_IN_DIRECTORY_HEADER), 'Include in Directory? is known');
+        Assert.isFalse(known.contains('Provider Effective Date'), 'An unmapped column is not known');
     }
 }
